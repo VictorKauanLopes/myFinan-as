@@ -149,6 +149,7 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
       <div><label class="l" for="pAtual">Parcela atual (opcional)</label><input id="pAtual" type="number" inputmode="numeric" min="1" placeholder="Ex.: 3"></div>
       <div><label class="l" for="pTotal">Total de parcelas</label><input id="pTotal" type="number" inputmode="numeric" min="2" placeholder="Ex.: 12"></div>
       <div class="full"><label class="l" for="cat">Categoria</label><select id="cat"></select></div>
+      <label class="full" style="display:flex;gap:10px;align-items:center;font-size:.92rem"><input type="checkbox" id="fixa" style="width:22px;height:22px;padding:0;accent-color:var(--accent)"> Conta fixa: repete todo mês (aluguel, internet...)</label>
       <div class="btns"><button class="btn" id="salvar" type="button">Adicionar conta</button><button class="btn ghost" id="cancelar" type="button" hidden>Cancelar</button></div>
     </div>
   </section>
@@ -169,6 +170,12 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
       <button data-f="pagas" aria-pressed="false">Pagas</button>
     </div>
     <ul id="lista"></ul>
+  </section>
+
+  <section class="card">
+    <h2>Contas fixas</h2>
+    <p class="meta">Entram sozinhas em todo mês novo. Para parar de repetir uma, toque no ×.</p>
+    <ul id="fixasLista"></ul>
   </section>
 
   <section class="card">
@@ -212,7 +219,19 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
   function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
   function brl(n){return n.toLocaleString("pt-BR",{style:"currency",currency:"BRL"});}
   function cor(cat){var f=CATS.filter(function(c){return c[0]===cat})[0]||CATS[6];return "var("+f[1]+")";}
-  function dados(){if(!state.meses[state.mes])state.meses[state.mes]={renda:0,contas:[]};return state.meses[state.mes];}
+  function isFixa(c){return !!c.fixId&&(state.fixas||[]).some(function(f){return f.id===c.fixId;});}
+  function dados(){
+    var m=state.meses[state.mes];
+    if(!m)m=state.meses[state.mes]={renda:0,contas:[]};
+    var fx=state.fixas||(state.fixas=[]);
+    fx.forEach(function(f){
+      if(f.desde>state.mes)return;
+      if((m.skip||[]).indexOf(f.id)>-1)return;
+      if(m.contas.some(function(c){return c.fixId===f.id;}))return;
+      m.contas.push({id:Date.now()+Math.random(),nome:f.nome,valor:f.valor,dia:f.dia,cat:f.cat,par:null,paga:false,fixId:f.id});
+    });
+    return m;
+  }
   function shift(k){var p=state.mes.split("-"),d=new Date(+p[0],+p[1]-1+k,1);state.mes=ym(d);}
   function status(c){
     if(c.paga||!c.dia)return "";
@@ -263,6 +282,9 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
     $("prog").style.width=pct+"%";$("progpct").textContent=pct+"%";
     $("progtxt").textContent=qp+" de "+m.contas.length+" contas pagas";
     donut(porCat,total);
+    var fl=$('fixasLista');fl.innerHTML='';
+    (state.fixas||[]).forEach(function(f){var li=document.createElement('li');var s=document.createElement('span');s.className='info';var n=document.createElement('span');n.className='name';n.textContent=f.nome;var mm=document.createElement('span');mm.className='meta';mm.textContent=f.cat+(f.dia?' · vence dia '+f.dia:'');s.appendChild(n);s.appendChild(mm);var v=document.createElement('span');v.className='val';v.textContent=brl(f.valor);var x=document.createElement('button');x.type='button';x.className='del';x.textContent='×';x.setAttribute('aria-label','Parar de repetir '+f.nome);x.onclick=function(){state.fixas=state.fixas.filter(function(o){return o!==f;});save();render();};li.appendChild(s);li.appendChild(v);li.appendChild(x);fl.appendChild(li);});
+    if(!(state.fixas||[]).length){var e2=document.createElement('li');e2.className='empty';e2.style.display='block';e2.textContent='Nenhuma conta fixa ainda. Marque "Conta fixa" ao cadastrar uma.';fl.appendChild(e2);}
     var mt2=$("metaTxt");mt2.innerHTML="";
     if(m.meta>0){var s1=document.createElement("span");s1.textContent=sobra>=m.meta?"Meta de economia atingida":"Faltam "+brl(m.meta-sobra)+" para a meta";var s2=document.createElement("span");s2.textContent=brl(m.meta);mt2.appendChild(s1);mt2.appendChild(s2);}
 
@@ -279,18 +301,18 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
       var n=document.createElement("span");n.className="name";n.textContent=c.nome;
       var st=status(c);
       if(st){var t=document.createElement("span");t.className="tag "+st;t.textContent=st==="late"?"atrasada":"vence logo";n.appendChild(t);}
-      var mt=document.createElement("span");mt.className="meta";mt.textContent=c.cat+(c.dia?" · vence dia "+c.dia:"")+(c.par?" · parcela "+c.par.a+"/"+c.par.t:"");
+      var mt=document.createElement("span");mt.className="meta";mt.textContent=c.cat+(c.dia?" · vence dia "+c.dia:"")+(c.par?" · parcela "+c.par.a+"/"+c.par.t:"")+(isFixa(c)?" · fixa":"");
       info.appendChild(n);info.appendChild(mt);
-      info.onclick=function(){editId=c.id;$("nome").value=c.nome;$("valor").value=c.valor;$("dia").value=c.dia||"";$("cat").value=c.cat;$("pAtual").value=c.par?c.par.a:"";$("pTotal").value=c.par?c.par.t:"";
+      info.onclick=function(){editId=c.id;$("nome").value=c.nome;$("valor").value=c.valor;$("dia").value=c.dia||"";$("cat").value=c.cat;$("pAtual").value=c.par?c.par.a:"";$("pTotal").value=c.par?c.par.t:"";$("fixa").checked=isFixa(c);
         $("formTitulo").textContent="Editar conta";$("salvar").textContent="Salvar alterações";$("cancelar").hidden=false;$("nome").focus();window.scrollTo({top:0,behavior:"smooth"});};
       var v=document.createElement("span");v.className="val";v.textContent=brl(c.valor);
       var x=document.createElement("button");x.type="button";x.className="del";x.textContent="×";x.setAttribute("aria-label","Remover "+c.nome);
-      x.onclick=function(){m.contas=m.contas.filter(function(o){return o!==c;});save();render();};
+      x.onclick=function(){if(isFixa(c)){(m.skip||(m.skip=[])).push(c.fixId);}m.contas=m.contas.filter(function(o){return o!==c;});save();render();};
       li.appendChild(dot);li.appendChild(cb);li.appendChild(info);li.appendChild(v);li.appendChild(x);ul.appendChild(li);
     });
   }
 
-  function limpar(){editId=null;["nome","valor","dia"].forEach(function(i){$(i).value="";});$("pAtual").value="";$("pTotal").value="";$("cat").selectedIndex=0;
+  function limpar(){editId=null;["nome","valor","dia"].forEach(function(i){$(i).value="";});$("pAtual").value="";$("pTotal").value="";$("fixa").checked=false;$("cat").selectedIndex=0;
     $("formTitulo").textContent="Nova conta";$("salvar").textContent="Adicionar conta";$("cancelar").hidden=true;}
   function salvar(){
     var nome=$("nome").value.trim(),valor=parseFloat($("valor").value),dia=parseInt($("dia").value,10);
@@ -298,8 +320,15 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
     var m=dados(),d=(dia>=1&&dia<=31)?dia:0;
     var pa=parseInt($("pAtual").value,10),pt=parseInt($("pTotal").value,10);
     var par=pt>=2?{a:Math.min(Math.max(pa||1,1),pt),t:pt}:null;
-    if(editId){m.contas.forEach(function(c){if(c.id===editId){c.nome=nome;c.valor=valor;c.dia=d;c.cat=$("cat").value;c.par=par;}});}
-    else m.contas.push({id:Date.now(),nome:nome,valor:valor,dia:d,cat:$("cat").value,par:par,paga:false});
+    var fixa=$("fixa").checked,fxs=state.fixas||(state.fixas=[]);
+    if(editId){m.contas.forEach(function(c){if(c.id===editId){c.nome=nome;c.valor=valor;c.dia=d;c.cat=$("cat").value;c.par=fixa?null:par;
+      if(c.fixId){var f=fxs.filter(function(x){return x.id===c.fixId;})[0];
+        if(fixa&&f){f.nome=nome;f.valor=valor;f.dia=d;f.cat=c.cat;}
+        else if(!fixa){state.fixas=fxs.filter(function(x){return x.id!==c.fixId;});delete c.fixId;}}
+      else if(fixa){var id=Date.now();fxs.push({id:id,nome:nome,valor:valor,dia:d,cat:c.cat,desde:state.mes});c.fixId=id;c.par=null;}}});}
+    else{var nid=Date.now(),conta={id:nid,nome:nome,valor:valor,dia:d,cat:$("cat").value,par:fixa?null:par,paga:false};
+      if(fixa){fxs.push({id:nid+1,nome:nome,valor:valor,dia:d,cat:conta.cat,desde:state.mes});conta.fixId=nid+1;}
+      m.contas.push(conta);}
     limpar();save();render();
   }
   $("salvar").onclick=salvar;$("cancelar").onclick=limpar;
@@ -316,7 +345,7 @@ textarea{width:100%;background:var(--soft);border:1px solid var(--line);border-r
     var p=state.mes.split("-"),ant=ym(new Date(+p[0],+p[1]-2,1)),src=state.meses[ant],m=dados();
     if(!src||!src.contas.length)return;
     src.contas.forEach(function(c,i){
-      if(c.par&&c.par.a>=c.par.t)return;
+      if(c.fixId||(c.par&&c.par.a>=c.par.t))return;
       m.contas.push({id:Date.now()+i,nome:c.nome,valor:c.valor,dia:c.dia,cat:c.cat,par:c.par?{a:c.par.a+1,t:c.par.t}:null,paga:false});});
     if(!m.renda)m.renda=src.renda;if(!m.meta)m.meta=src.meta||0;save();render();};
   $("meta").addEventListener("input",function(){dados().meta=parseFloat(this.value)||0;save();render();});
